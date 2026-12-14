@@ -1,6 +1,11 @@
 # lycore 拆分方案（lyco_agent 审查报告 P3 项，2026-09-20）
 
-> 现状：`lycore/` 单 crate，src 24 模块 + 1 bin ≈ 7863 行，**零 feature gate**。
+> 现状（2026-12-14 更新）：Step A **已落地**（commit `9057f99`）——Cargo.toml 加
+> `[features]` 五门（默认全开，npu 仅板端显式开），跨模块 `#[cfg]` 已接，CI Linux
+> 矩阵加 `--no-default-features` check 列；`distribution/check_pingap_order.sh`
+> 是 issue #12 第 5 条的可执行判据。Step B（拆 crate）仍未做，本文以下为原始设计。
+>
+> 原文：现状 `lycore/` 单 crate，src 24 模块 + 1 bin ≈ 7863 行，**零 feature gate**。
 > 端侧部署（Radxa aarch64 / musl 静态）被迫编译全部功能；CI 全功能编译拖慢反馈。
 > 本方案是**设计文档，不动代码**；执行时按「先 features 后拆 crate」两步走，每步独立可验收。
 

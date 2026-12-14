@@ -25,6 +25,8 @@ fn chat_tools_matches_executor_dispatch() {
         "shell_exec",
         "file_write",
         "schedule",
+        "mpkg_list",
+        "mpkg_run",
     ];
     assert_eq!(
         names, expected,

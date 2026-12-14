@@ -32,12 +32,14 @@ pub trait CommandModel {
 }
 
 /// llama-server (OpenAI 兼容 HTTP) 后端
+#[cfg(feature = "llm")]
 pub struct LlamaCppRouter {
     client: reqwest::blocking::Client,
     base_url: String,
     model: String,
 }
 
+#[cfg(feature = "llm")]
 impl LlamaCppRouter {
     pub fn new(base_url: &str, model: &str) -> Self {
         crate::tools_runtime::install_crypto_provider();
@@ -59,6 +61,7 @@ impl LlamaCppRouter {
     }
 }
 
+#[cfg(feature = "llm")]
 impl CommandModel for LlamaCppRouter {
     fn infer(&mut self, system: &str, user: &str) -> anyhow::Result<String> {
         let body = serde_json::json!({

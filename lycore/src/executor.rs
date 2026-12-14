@@ -60,11 +60,7 @@ impl ToolResult {
         self.clip = Some(format!("conf={conf:.2}"));
         self
     }
-    fn with_learning_queue(
-        mut self,
-        queue: Vec<String>,
-        _experts: Vec<crate::vnn::ExpertScore>,
-    ) -> Self {
+    fn with_learning_queue(mut self, queue: Vec<String>) -> Self {
         if !queue.is_empty() {
             self.strong = Some(queue);
         }
@@ -211,6 +207,7 @@ impl Executor {
                     Err(e) => ToolResult::err(name, &format!("lookup error: {e}")),
                 }
             }
+            #[cfg(feature = "vnn")]
             "vnn_identify" => {
                 // VNN Rust 版 (crate::vnn): 特征激活式识图, ffmpeg rawvideo 管道
                 let image = arguments
@@ -219,7 +216,7 @@ impl Executor {
                     .unwrap_or("");
                 let ffmpeg = std::env::var("LYV_FFMPEG").unwrap_or_else(|_| "ffmpeg".into());
                 match crate::vnn::identify(&ffmpeg, Path::new(image)) {
-                    Ok((verdict, conf, experts, learning_queue)) => ToolResult {
+                    Ok((verdict, conf, _experts, learning_queue)) => ToolResult {
                         ok: true,
                         tool: name.to_string(),
                         answer: Some(verdict),
@@ -230,12 +227,24 @@ impl Executor {
                         error: None,
                     }
                     .with_conf(conf)
-                    .with_learning_queue(learning_queue, experts),
+                    .with_learning_queue(learning_queue),
                     Err(e) => {
                         let _ = self.queue.push(image, "vnn_identify: 执行失败");
                         ToolResult::err(name, &format!("VNN 失败 ({e}), 入学习队列"))
                     }
                 }
+            }
+            #[cfg(not(feature = "vnn"))]
+            "vnn_identify" => {
+                // vnn 未编入（端侧最小包）：诚实降级，绝不假装有识图能力
+                let _ = self.queue.push(
+                    arguments
+                        .get("image")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(""),
+                    "vnn_identify: 本构建未启用 vnn feature",
+                );
+                ToolResult::err(name, "vnn_identify: 本构建未启用 vnn feature，已入学习队列")
             }
             "rembg_remove" => {
                 let input = arguments

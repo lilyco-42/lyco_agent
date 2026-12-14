@@ -15,6 +15,7 @@
 //! 调用的第 8 个技能, 需同时改 capability/skill/CHAT_TOOLS 三处单一真源并**重训 FC 模型**
 //! (现模型为 7 工具契约), 见 `docs/research-self-search-2026-09-16.md`。
 
+#[cfg(feature = "learn")]
 use crate::learn::Cue;
 use std::path::Path;
 
@@ -165,6 +166,7 @@ impl SearchBackend for StubSearch {
 }
 
 /// 搜索结果 → 知识 Cue (含来源 URL, 便于溯源/验证)
+#[cfg(feature = "learn")]
 pub fn to_cues(query: &str, results: &[SearchResult]) -> Vec<Cue> {
     results
         .iter()
@@ -177,6 +179,7 @@ pub fn to_cues(query: &str, results: &[SearchResult]) -> Vec<Cue> {
 }
 
 /// 端到端: 搜索 → 转 Cue → 写入知识包 (幂等, prefix="search")。返回入库条数。
+#[cfg(feature = "learn")]
 pub fn search_and_learn<B: SearchBackend>(
     pack_dir: &Path,
     query: &str,

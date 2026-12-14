@@ -21,6 +21,7 @@ pub fn chat_tools() -> serde_json::Value {
     serde_json::from_str(CHAT_TOOLS).expect("CHAT_TOOLS 必须是合法 JSON")
 }
 
+#[cfg(feature = "llm")]
 pub struct LlamaCppBackend {
     client: reqwest::blocking::Client,
     base_url: String,
@@ -33,6 +34,7 @@ pub struct LlamaCppBackend {
     pub temperature: f32,
 }
 
+#[cfg(feature = "llm")]
 impl LlamaCppBackend {
     pub fn new(base_url: &str, model: &str) -> Self {
         crate::tools_runtime::install_crypto_provider();
@@ -60,6 +62,7 @@ impl LlamaCppBackend {
     }
 }
 
+#[cfg(feature = "llm")]
 impl ModelBackend for LlamaCppBackend {
     fn generate(&mut self, messages: &[Message]) -> anyhow::Result<String> {
         let url = format!("{}/v1/chat/completions", self.base_url);
@@ -115,7 +118,7 @@ impl ModelBackend for LlamaCppBackend {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "llm"))]
 mod tests {
     use super::*;
 

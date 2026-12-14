@@ -12,6 +12,7 @@
 //! 设计: 纯文件系统扫描, 零外部依赖; 识别依据是 jar 文件名约定 (paper/spigot/
 //! fabric/forge/server) —— 与真实 Minecraft 生态一致, 无需读 jar 内容。
 
+#[cfg(feature = "learn")]
 use crate::learn::Cue;
 use std::path::Path;
 
@@ -181,6 +182,7 @@ pub const MINECRAFT_KNOWLEDGE: &[(&str, &str)] = &[
 ];
 
 /// 由扫描结果生成知识 Cue (通用 paper 知识 + 本项目特有事实)
+#[cfg(feature = "learn")]
 pub fn knowledge_cues(scan: &ProjectScan) -> Vec<Cue> {
     let mut cues = Vec::new();
     for (k, v) in MINECRAFT_KNOWLEDGE {

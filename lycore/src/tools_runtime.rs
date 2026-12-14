@@ -60,6 +60,7 @@ fn run_cmd(bin: &str, args: &[&str], _timeout: Duration) -> RunOutcome {
 
 /// ring CryptoProvider 安装 (rustls-no-provider 必需, 交叉编译友好)。
 /// 任何 reqwest Client 构造前都需调用 (llamacpp backend / llm_generate)。
+#[cfg(feature = "llm")]
 pub fn install_crypto_provider() {
     use std::sync::Once;
     static ONCE: Once = Once::new();
@@ -67,6 +68,10 @@ pub fn install_crypto_provider() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
 }
+
+/// llm feature 关闭时的空实现：无 TLS 依赖，调用方无需 cfg 分支。
+#[cfg(not(feature = "llm"))]
+pub fn install_crypto_provider() {}
 
 /// 抠图: rembg CLI (pip install rembg; 首次运行自动下载 u2net 权重 ~170MB)
 pub fn rembg_remove(input: &Path, output: &Path) -> RunOutcome {
@@ -96,6 +101,7 @@ pub fn rembg_remove(input: &Path, output: &Path) -> RunOutcome {
 
 /// LLM 生成 (OpenAI 兼容 chat/completions, 阻塞非流式)
 /// prompt 给了 out_path 时把回复写入文件 (html_gen 用)
+#[cfg(feature = "llm")]
 pub fn llm_generate(prompt: &str, out_path: Option<&Path>) -> RunOutcome {
     install_crypto_provider();
     let url = std::env::var("LYCO_LLM_URL")
@@ -188,6 +194,16 @@ pub fn llm_generate(prompt: &str, out_path: Option<&Path>) -> RunOutcome {
             summary: format!("HTTP 失败: {e}"),
             artifact: None,
         },
+    }
+}
+
+/// llm feature 关闭时：诚实降级，不触网、不假装有 LLM 能力。
+#[cfg(not(feature = "llm"))]
+pub fn llm_generate(_prompt: &str, _out_path: Option<&Path>) -> RunOutcome {
+    RunOutcome {
+        ok: false,
+        summary: "llm_generate: 本构建未启用 llm feature".into(),
+        artifact: None,
     }
 }
 

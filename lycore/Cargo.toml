@@ -12,15 +12,28 @@ license = "MIT"
 #            编通全部依赖（ring / bundled SQLite / reqwest），约 1m30s。
 crate-type = ["lib", "cdylib"]
 
+# ── Step A feature 门控（issue #8 / docs/lycore-split-plan.md §3）────────────
+# 默认全开 = 老行为不变；端侧最小发布用 `--no-default-features`。
+# 依赖收紧：可选依赖只在对应 feature 打开时编译，关掉 llm 即去掉整条 TLS 链，
+# 关掉 serve 即去掉 tiny_http；reqwest/rustls 由 llm 控制（router/tools_runtime
+# 的网络路径也只在 llm 下编译）。
+[features]
+default = ["vnn", "learn", "llm", "serve"] # npu 仅 Radxa 板端显式开启
+vnn = []
+learn = []
+npu = []
+llm = ["dep:reqwest", "dep:rustls"]
+serve = ["dep:tiny_http", "learn"] # HTTP 面复用学习队列 harvest，故隐含 learn
+
 [dependencies]
 anyhow = "1.0.104"
-reqwest = { version = "0.13.5", default-features = false, features = ["json", "blocking", "rustls-no-provider"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "blocking", "rustls-no-provider"], optional = true }
 # ring provider (交叉编译友好, 无需 cmake/aws-lc)
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tiny_http = "0.12.0"
+tiny_http = { version = "0.12.0", optional = true }
 # JNI 桥：APK 调 lycore 的确定性内核（解析/翻译/T1 门）。
 # 非 Android 平台也会编译（这样 CI 能验证桥的代码正确性），但不加载 JVM。
 jni = "0.21"

@@ -28,6 +28,9 @@ powershell -ExecutionPolicy ByPass -c "irm https://lain42.top/lyco-dl/bootstrap.
 
 - pingap 配置：`/etc/pingap.toml` 里 `[locations.lyco_dl]` + `[plugins.lyco_dir]`，
   `lyco_dl` 在 locations 数组中排在 `lyco` **之前**（防前缀误吞）；改完 autoreload 生效。
+  **不要靠人记**：每次改完/上线前跑 `bash distribution/check_pingap_order.sh /etc/pingap.toml`，
+  rc=3 即顺序错了（`lyco` 会抢先吞掉 `/lyco-dl/...`）。CI 的 `pingap location 顺序判据自查`
+  job 用正反样例保证这条判据本身不退化。
 - 文件根：`/var/www/lyco-dl/`（lycore.exe、packs.zip、bootstrap.ps1、index.html）。
 - 备份：`/etc/pingap.toml.bak-*`（改动前的时间戳备份，回滚直接覆盖还原）。
 

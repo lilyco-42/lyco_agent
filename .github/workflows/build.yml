@@ -55,13 +55,17 @@ jobs:
         run: cargo test --release
 
   build:
-    name: Linux (${{ matrix.target }})
+    name: Linux (${{ matrix.target }}${{ matrix.flags && format(' {0}', matrix.flags) || '' }})
     runs-on: ubuntu-latest
     needs: test
     strategy:
       fail-fast: false
+      # 显式枚举，避免 flags × target 笛卡尔积重复；最小构建列只 check 不出产物。
       matrix:
-        target: [x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu]
+        include:
+          - { target: x86_64-unknown-linux-gnu, flags: "", check_only: false }
+          - { target: aarch64-unknown-linux-gnu, flags: "", check_only: false }
+          - { target: x86_64-unknown-linux-gnu, flags: "--no-default-features", check_only: true }
     defaults:
       run:
         working-directory: lycore
@@ -96,9 +100,15 @@ jobs:
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
           echo "CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
           echo "AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar" >> "$GITHUB_ENV"
-      - name: Build
-        run: cargo build --release --target ${{ matrix.target }}
+      - name: Build / Check (feature matrix)
+        run: |
+          if [[ "${{ matrix.check_only }}" == "true" ]]; then
+            cargo check ${{ matrix.flags }}
+          else
+            cargo build --release --target ${{ matrix.target }} ${{ matrix.flags }}
+          fi
       - name: Upload
+        if: matrix.check_only != true
         uses: actions/upload-artifact@v4
         with:
           name: lycore-${{ matrix.target }}
@@ -187,6 +197,40 @@ jobs:
             lycore/snapshots
             lycore/fixture-counts.txt
           if-no-files-found: error
+
+  # pingap location 顺序自查（issue #12 第 5 条）：
+  # 脚本本身用合成配置（正确序/错误序/无冲突）自测，保证判据不退化；
+  # 真服务器 /etc/pingap.toml 的顺序由运维上线前跑同一脚本确认（本机无该文件）。
+  pingap-order:
+    name: pingap location 顺序判据自查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 自测：正反样例与退出码
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          cat > "$tmp/good.toml" <<'EOF'
+          [locations.lyco_dl]
+          path = "/lyco-dl"
+          [locations.lyco]
+          path = "/lyco"
+          EOF
+          cat > "$tmp/bad.toml" <<'EOF'
+          # [locations.lyco_dl]  <- 注释假表头，不得计入
+          [locations.lyco]
+          path = "/lyco"
+          [locations.lyco_dl]
+          path = "/lyco-dl"
+          EOF
+          bash distribution/check_pingap_order.sh "$tmp/good.toml"
+          if bash distribution/check_pingap_order.sh "$tmp/bad.toml"; then
+            echo "::error::错误顺序未被检出（应 rc=3）"; exit 1
+          else
+            rc=$?
+            [[ $rc -eq 3 ]] || { echo "::error::错误顺序退出码应为 3，实得 $rc"; exit 1; }
+          fi
+          echo "✅ pingap order 判据正反样例通过"
 
   # Windows x64: 小白主战场 —— lycore.exe 单文件零依赖（无需 python/node/uv），
   # 分发到 lain42.top 供一键 bootstrap（lyco-ops 分发管线）。

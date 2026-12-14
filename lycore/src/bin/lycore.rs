@@ -10,7 +10,9 @@
 
 use lycore::agent::Agent;
 use lycore::executor::Executor;
+#[cfg(feature = "learn")]
 use lycore::lernen::harvest;
+#[cfg(feature = "llm")]
 use lycore::llamacpp::LlamaCppBackend;
 use lycore::search::SearchBackend;
 use std::path::PathBuf;
@@ -21,20 +23,29 @@ fn main() {
     let exit = match cmd {
         "ask" => cmd_ask(&args[1..]),
         "run" => cmd_run(&args[1..]),
+        #[cfg(feature = "learn")]
         "learn" => cmd_learn(&args[1..]),
+        #[cfg(feature = "learn")]
         "learn-cli" => cmd_learn_cli(&args[1..]),
+        #[cfg(feature = "learn")]
         "harvest" => cmd_harvest(&args[1..]),
+        #[cfg(feature = "learn")]
         "datagen" => cmd_datagen(&args[1..]),
+        #[cfg(feature = "learn")]
         "project" => cmd_project(&args[1..]),
+        #[cfg(feature = "learn")]
         "search" => cmd_search(&args[1..]),
         "doctor" => cmd_doctor(&args[1..]),
+        #[cfg(feature = "serve")]
         "serve" => cmd_serve(&args[1..]),
         "tools" => cmd_tools(&args[1..]),
         "backend" => cmd_backend(&args[1..]),
         "help-parse" => cmd_help_parse(&args[1..]),
         "manual" => cmd_manual(&args[1..]),
         "do" => cmd_do(&args[1..]),
+        #[cfg(feature = "vnn")]
         "vision" => cmd_vision(&args[1..]),
+        #[cfg(feature = "npu")]
         "npu" => cmd_npu(&args[1..]),
         "t1" => cmd_t1(&args[1..]),
         "mpkg-id" => cmd_mpkg_id(&args[1..]),
@@ -177,6 +188,7 @@ fn cmd_t1(args: &[String]) -> i32 {
 /// `present:false` 且 exit 0**，而不是报错。理由：调用方（含 agent loop）需要
 /// 「知道没有 NPU 然后走 CPU 兜底」，而不是收到一个失败——这与 `backend::available()`
 /// 恒非空、CPU 永远兜底的普惠不变量一致。
+#[cfg(feature = "npu")]
 fn cmd_npu(args: &[String]) -> i32 {
     let Some(sub) = args.first().map(|s| s.as_str()) else {
         eprintln!("用法: lycore npu status [--json]");
@@ -231,6 +243,7 @@ fn cmd_npu(args: &[String]) -> i32 {
 ///
 /// 退出码：0 = 出结果；1 = 识别失败（图不存在 / ffmpeg 缺失）；
 /// 2 = 用法错误。**未训练专家会诚实带上 `needs_training: true`，不伪装。**
+#[cfg(feature = "vnn")]
 fn cmd_vision(args: &[String]) -> i32 {
     let Some(sub) = args.first().map(|s| s.as_str()) else {
         eprintln!("用法: lycore vision identify <image> [--json] [--ffmpeg <path>]");
@@ -388,6 +401,65 @@ fn cmd_run(args: &[String]) -> i32 {
     }
 }
 
+#[cfg(feature = "llm")]
+fn ask_llama(executor: &Executor, args: &[String], url: &str, question: &str) -> i32 {
+    let model = flag(args, "--model").unwrap_or_else(|| "qwen3-0.6b".into());
+    let mut backend = LlamaCppBackend::new(&url, &model);
+    if let Err(e) = backend.health() {
+        eprintln!("llama-server 不可用: {e}");
+        return 1;
+    }
+    let mut agent = Agent::new(&executor, 4);
+    // --trace <file>: 把执行过程写成 ndjson 事件流 (回放/可视化/打包)
+    if let Some(tp) = flag(args, "--trace") {
+        agent = agent.with_trace(std::path::Path::new(&tp));
+        eprintln!("[trace] → {tp}");
+    }
+    match agent.run(&mut backend, &question) {
+        Ok(turn) => {
+            println!("{}", serde_json::to_string_pretty(&turn).unwrap());
+            // --pack-trace <dir>: 会话成功即把 --trace 的 ndjson 打成 mpkg
+            // （trace-as-commits 全自动闭环；打包失败不影响会话结果本身）
+            if let (Some(tp), Some(pd)) = (flag(args, "--trace"), flag(args, "--pack-trace")) {
+                match lycore::mpkg::pack_trace(
+                    std::path::Path::new(&tp),
+                    std::path::Path::new(&pd),
+                    flag(args, "--pack-name").as_deref(),
+                ) {
+                    Ok((_, id, n)) => eprintln!("[mpkg] 记忆包已就位: {pd} ({id}, {n} 文件)"),
+                    Err(e) => eprintln!("[mpkg] 打包失败(不影响会话结果): {e:#}"),
+                }
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("agent 失败: {e}");
+            1
+        }
+    }
+}
+
+#[cfg(not(feature = "llm"))]
+fn ask_llama(_executor: &Executor, _args: &[String], _url: &str, _question: &str) -> i32 {
+    eprintln!("--llama 需要 llm feature；本构建未启用");
+    1
+}
+
+#[cfg(feature = "llm")]
+fn doctor_llama_health() {
+    if let Ok(url) = std::env::var("LYCORE_LLAMA") {
+        println!("  llama-server: {url}");
+        let backend = LlamaCppBackend::new(&url, "x");
+        match backend.health() {
+            Ok(()) => println!("  服务健康: ✓"),
+            Err(e) => println!("  服务健康: ✗ ({e})"),
+        }
+    }
+}
+
+#[cfg(not(feature = "llm"))]
+fn doctor_llama_health() {}
+
 fn cmd_ask(args: &[String]) -> i32 {
     let Some(pack) = flag(args, "--pack") else {
         eprintln!("缺少 --pack <dir>");
@@ -411,40 +483,7 @@ fn cmd_ask(args: &[String]) -> i32 {
 
     // 有 llama-server → 完整 agent loop; 否则纯检索模式
     if let Some(url) = flag(args, "--llama") {
-        let model = flag(args, "--model").unwrap_or_else(|| "qwen3-0.6b".into());
-        let mut backend = LlamaCppBackend::new(&url, &model);
-        if let Err(e) = backend.health() {
-            eprintln!("llama-server 不可用: {e}");
-            return 1;
-        }
-        let mut agent = Agent::new(&executor, 4);
-        // --trace <file>: 把执行过程写成 ndjson 事件流 (回放/可视化/打包)
-        if let Some(tp) = flag(args, "--trace") {
-            agent = agent.with_trace(std::path::Path::new(&tp));
-            eprintln!("[trace] → {tp}");
-        }
-        match agent.run(&mut backend, &question) {
-            Ok(turn) => {
-                println!("{}", serde_json::to_string_pretty(&turn).unwrap());
-                // --pack-trace <dir>: 会话成功即把 --trace 的 ndjson 打成 mpkg
-                // （trace-as-commits 全自动闭环；打包失败不影响会话结果本身）
-                if let (Some(tp), Some(pd)) = (flag(args, "--trace"), flag(args, "--pack-trace")) {
-                    match lycore::mpkg::pack_trace(
-                        std::path::Path::new(&tp),
-                        std::path::Path::new(&pd),
-                        flag(args, "--pack-name").as_deref(),
-                    ) {
-                        Ok((_, id, n)) => eprintln!("[mpkg] 记忆包已就位: {pd} ({id}, {n} 文件)"),
-                        Err(e) => eprintln!("[mpkg] 打包失败(不影响会话结果): {e:#}"),
-                    }
-                }
-                0
-            }
-            Err(e) => {
-                eprintln!("agent 失败: {e}");
-                1
-            }
-        }
+        ask_llama(&executor, args, &url, &question)
     } else {
         // 仅检索: 快速验证知识包 + 记录学习队列
         let tools = lycore::pack::RULES;
@@ -488,6 +527,7 @@ fn cmd_ask(args: &[String]) -> i32 {
     }
 }
 
+#[cfg(feature = "learn")]
 fn cmd_learn(args: &[String]) -> i32 {
     let Some(video) = flag(args, "--video") else {
         eprintln!("缺少 --video <mp4>");
@@ -546,6 +586,7 @@ fn cmd_learn(args: &[String]) -> i32 {
     }
 }
 
+#[cfg(feature = "serve")]
 fn cmd_serve(args: &[String]) -> i32 {
     let Some(pack) = flag(args, "--pack") else {
         eprintln!("缺少 --pack <dir>");
@@ -572,6 +613,7 @@ fn cmd_serve(args: &[String]) -> i32 {
     0
 }
 
+#[cfg(feature = "learn")]
 fn cmd_learn_cli(args: &[String]) -> i32 {
     let Some(tool) = flag(args, "--tool") else {
         eprintln!("缺少 --tool <name>");
@@ -595,6 +637,7 @@ fn cmd_learn_cli(args: &[String]) -> i32 {
     }
 }
 
+#[cfg(feature = "learn")]
 fn cmd_harvest(args: &[String]) -> i32 {
     let Some(pack) = flag(args, "--pack") else {
         eprintln!("缺少 --pack <dir>");
@@ -619,6 +662,7 @@ fn cmd_harvest(args: &[String]) -> i32 {
 }
 
 /// 学习队列 → answer-first SFT 语料 (P1 数据闭环; ToolRAG 语义复核 + ToolGrad 种子)
+#[cfg(feature = "learn")]
 fn cmd_datagen(args: &[String]) -> i32 {
     let Some(pack) = flag(args, "--pack") else {
         eprintln!("缺少 --pack <dir>");
@@ -643,6 +687,7 @@ fn cmd_datagen(args: &[String]) -> i32 {
 
 /// 项目目录 → 服务端识别 + 关联知识入库 + 时间窗启动脚本
 /// (支撑指令: "写一个 8:00-22:00 自动启动 java 起 Minecraft 的程序")
+#[cfg(feature = "learn")]
 fn cmd_project(args: &[String]) -> i32 {
     let Some(dir) = flag(args, "--dir") else {
         eprintln!("缺少 --dir <path>");
@@ -700,6 +745,7 @@ fn cmd_project(args: &[String]) -> i32 {
 
 /// 自主检索 + 学习进知识包 (补"懂得自己去搜"这一环)
 /// 未给 --url 时用离线占位后端 (不触网); 给了则走自建 SearXNG。
+#[cfg(feature = "learn")]
 fn cmd_search(args: &[String]) -> i32 {
     let Some(query) = flag(args, "--query") else {
         eprintln!("缺少 --query <...>");
@@ -752,14 +798,7 @@ fn cmd_doctor(args: &[String]) -> i32 {
     println!("  sqlite: {}", if db.exists() { "✓" } else { "✗" });
     let q = lycore::executor::LearningQueue::open(p);
     println!("  学习队列: {} 条待学习", q.len());
-    if let Ok(url) = std::env::var("LYCORE_LLAMA") {
-        println!("  llama-server: {url}");
-        let backend = LlamaCppBackend::new(&url, "x");
-        match backend.health() {
-            Ok(()) => println!("  服务健康: ✓"),
-            Err(e) => println!("  服务健康: ✗ ({e})"),
-        }
-    }
+    doctor_llama_health();
     0
 }
 

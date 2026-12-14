@@ -404,18 +404,18 @@ fn cmd_run(args: &[String]) -> i32 {
 #[cfg(feature = "llm")]
 fn ask_llama(executor: &Executor, args: &[String], url: &str, question: &str) -> i32 {
     let model = flag(args, "--model").unwrap_or_else(|| "qwen3-0.6b".into());
-    let mut backend = LlamaCppBackend::new(&url, &model);
+    let mut backend = LlamaCppBackend::new(url, &model);
     if let Err(e) = backend.health() {
         eprintln!("llama-server 不可用: {e}");
         return 1;
     }
-    let mut agent = Agent::new(&executor, 4);
+    let mut agent = Agent::new(executor, 4);
     // --trace <file>: 把执行过程写成 ndjson 事件流 (回放/可视化/打包)
     if let Some(tp) = flag(args, "--trace") {
         agent = agent.with_trace(std::path::Path::new(&tp));
         eprintln!("[trace] → {tp}");
     }
-    match agent.run(&mut backend, &question) {
+    match agent.run(&mut backend, question) {
         Ok(turn) => {
             println!("{}", serde_json::to_string_pretty(&turn).unwrap());
             // --pack-trace <dir>: 会话成功即把 --trace 的 ndjson 打成 mpkg

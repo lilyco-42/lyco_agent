@@ -753,6 +753,7 @@ fn cmd_search(args: &[String]) -> i32 {
     };
     let k = flag(args, "--k").and_then(|x| x.parse().ok()).unwrap_or(5);
     let results = match flag(args, "--url") {
+        #[cfg(feature = "llm")]
         Some(base) => {
             let b = lycore::search::SearxngBackend::new(&base);
             println!("[search] SearXNG: {}", b.base());
@@ -763,6 +764,11 @@ fn cmd_search(args: &[String]) -> i32 {
                     return 1;
                 }
             }
+        }
+        #[cfg(not(feature = "llm"))]
+        Some(_) => {
+            eprintln!("--url SearXNG 需要 llm feature（reqwest）；本构建未启用");
+            return 1;
         }
         None => {
             eprintln!("[search] 未给 --url, 使用离线占位结果 (StubSearch, 不触网)");

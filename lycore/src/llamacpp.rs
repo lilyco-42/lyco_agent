@@ -10,7 +10,9 @@
 //!   llama-server -m qwen3-0.6b-q4.gguf --port 8081 --jinja
 //!   (--jinja 启用 server 端 tool template, Qwen3 tool_call 必需)
 
+#[cfg(feature = "llm")]
 use crate::agent::{Message, ModelBackend};
+#[cfg(feature = "llm")]
 use serde_json::json;
 
 // 与训练 schema (tools/training/fc/qwen_grpo_v2.py TOOLS) 严格一致 — 运行时/训练时描述漂移会劣化 FC 决策

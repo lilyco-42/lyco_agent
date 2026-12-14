@@ -17,6 +17,7 @@
 
 #[cfg(feature = "learn")]
 use crate::learn::Cue;
+#[cfg(feature = "learn")]
 use std::path::Path;
 
 /// 一条搜索结果
@@ -53,10 +54,12 @@ pub trait SearchBackend {
 }
 
 /// 自建 SearXNG 后端 (`GET {base}/search?q=...&format=json`)
+#[cfg(feature = "llm")]
 pub struct SearxngBackend {
     base: String,
 }
 
+#[cfg(feature = "llm")]
 impl SearxngBackend {
     pub fn new(base: &str) -> Self {
         Self {
@@ -69,6 +72,7 @@ impl SearxngBackend {
     }
 }
 
+#[cfg(feature = "llm")]
 impl SearchBackend for SearxngBackend {
     fn search(&self, query: &str, k: usize) -> Result<Vec<SearchResult>, SearchError> {
         crate::tools_runtime::install_crypto_provider();
@@ -90,6 +94,7 @@ impl SearchBackend for SearxngBackend {
 
 /// 最小 percent-encoding (UTF-8 逐字节; 空格 %20)。blocking RequestBuilder 无 .query(),
 /// 故手工拼 query string。
+#[cfg(feature = "llm")]
 fn urlencode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
